@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Browse, search, and register for upcoming events on EventPro.">
+    <title>Events — EventPro</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+    <!-- Navbar -->
+    <nav class="navbar" id="navbar">
+        <a href="/" class="nav-brand"><span>🎪</span> EventPro</a>
+        <ul class="nav-links">
+            <li><a href="/">🏠 Home</a></li>
+            <li><a href="/events.html" class="active">📅 Events</a></li>
+            <li><a href="/venues.html">📍 Venues</a></li>
+            <li id="nav-dashboard-link" class="hidden"><a href="/dashboard.html">📊 Dashboard</a></li>
+        </ul>
+        <div class="nav-auth" id="nav-auth">
+            <a href="/login.html" class="btn btn-ghost">Log In</a>
+            <a href="/register.html" class="btn btn-primary btn-sm">Sign Up</a>
+        </div>
+        <div class="nav-auth hidden" id="nav-user">
+            <span id="nav-user-name" style="color:var(--text-secondary);font-size:0.9rem;"></span>
+            <button class="btn btn-ghost btn-sm" onclick="logout()">Logout</button>
+        </div>
+    </nav>
+
+    <div class="toast-container" id="toast-container"></div>
+
+    <div class="page">
+        <!-- Header -->
+        <div class="section-header">
+            <h2>📅 All Events</h2>
+            <button id="btn-create-event" class="btn btn-primary btn-sm hidden" onclick="openCreateModal()">
+                ➕ Create Event
+            </button>
+        </div>
+
+        <!-- Search Bar -->
+        <div class="search-bar">
+            <input type="text" id="search-input" class="form-control" placeholder="🔍 Search events by title...">
+            <button class="btn btn-secondary" onclick="searchEvents()">Search</button>
+        </div>
+
+        <!-- Events Grid -->
+        <div class="cards-grid" id="events-grid">
+            <div class="spinner"></div>
+        </div>
+    </div>
+
+    <!-- ===== Create / Edit Event Modal ===== -->
+    <div class="modal-overlay" id="event-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="modal-title">Create Event</h3>
+                <button class="modal-close" onclick="closeModal()">&times;</button>
+            </div>
+            <form id="event-form">
+                <input type="hidden" id="edit-event-id">
+                <div class="form-group">
+                    <label for="event-title">Event Title *</label>
+                    <input type="text" id="event-title" class="form-control" placeholder="e.g. Tech Summit 2026" required>
+                </div>
+                <div class="form-group">
+                    <label for="event-desc">Description</label>
+                    <textarea id="event-desc" class="form-control" placeholder="Brief description of the event"></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="event-date">Event Date *</label>
+                    <input type="date" id="event-date" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label for="event-venue">Venue *</label>
+                    <select id="event-venue" class="form-control" required>
+                        <option value="">Select a venue</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width:100%;">Save Event</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===== Event Detail Modal ===== -->
+    <div class="modal-overlay" id="detail-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="detail-title">Event Details</h3>
+                <button class="modal-close" onclick="closeDetailModal()">&times;</button>
+            </div>
+            <div id="detail-body"></div>
+        </div>
+    </div>
+
+    <script src="/js/auth.js"></script>
+    <script>
+        let allEvents = [];
+        let allVenues = [];
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            updateNavbar();
+            const user = getUser();
+
+            // Show create button for organizers
+            if (user && user.role === 'Organizer') {
+                document.getElementById('btn-create-event').classList.remove('hidden');
+            }
+
+            await loadVenues();
+            await loadEvents();
+        });
+
+        // Search on Enter key
+        document.getElementById('search-input').addEventListener('keyup', (e) => {
+            if (e.key === 'Enter') searchEvents();
+        });
+
+        async function loadVenues() {
+            try {
+                allVenues = await apiFetch('/api/venues');
+                const sel = document.getElementById('event-venue');
+                allVenues.forEach(v => {
+                    sel.innerHTML += `<option value="${v.venue_id}">${v.venue_name} — ${v.location}</option>`;
+                });
+            } catch(e) {}
+        }
+
+        async function loadEvents() {
+            try {
+                allEvents = await apiFetch('/api/events');
+                renderEvents(allEvents);
+            } catch (err) {
+                document.getElementById('events-grid').innerHTML = '<div class="empty-state"><p>Could not load events.</p></div>';
+            }
+        }
+
+        function searchEvents() {
+            const q = document.getElementById('search-input').value.trim().toLowerCase();
+            if (!q) return renderEvents(allEvents);
+            const filtered = allEvents.filter(e => e.title.toLowerCase().includes(q));
+            renderEvents(filtered);
+        }
+
+        function renderEvents(events) {
+            const grid = document.getElementById('events-grid');
+            const user = getUser();
+
+            if (events.length === 0) {
+                grid.innerHTML = '<div class="empty-state"><div class="empty-icon">📭</div><p>No events found.</p></div>';
+                return;
+            }
+
+            grid.innerHTML = events.map(e => `
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title">${e.title}</div>
+                        <span class="card-badge badge-primary">${formatDate(e.event_date)}</span>
+                    </div>
+                    <div class="card-meta">
+                        <div class="card-meta-item">📍 ${e.venue_name || 'TBA'} — ${e.venue_location || ''}</div>
+                        <div class="card-meta-item">👤 ${e.organizer_name || 'Unknown'}</div>
+                        ${e.capacity ? `<div class="card-meta-item">🪑 Capacity: ${e.capacity}</div>` : ''}
+                    </div>
+                    <p style="color:var(--text-secondary);font-size:0.9rem;margin-bottom:1rem;">
+                        ${(e.description || '').substring(0, 150)}${e.description && e.description.length > 150 ? '...' : ''}
+                    </p>
+                    <div class="card-actions">
+                        <button class="btn btn-primary btn-sm" onclick="viewEvent(${e.event_id})">View Details</button>
+                        ${user && user.role !== 'Organizer' ? `<button class="btn btn-secondary btn-sm" onclick="registerForEvent(${e.event_id})">Register</button>` : ''}
+                        ${user && user.role === 'Organizer' && user.user_id === e.organizer_id ? `
+                            <button class="btn btn-secondary btn-sm" onclick="editEvent(${e.event_id})">Edit</button>
+                            <button class="btn btn-danger btn-sm" onclick="deleteEvent(${e.event_id})">Delete</button>
+                        ` : ''}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // ---- View Event Detail ----
+        async function viewEvent(id) {
+            try {
+                const e = await apiFetch(`/api/events/${id}`);
+                const countRes = await apiFetch(`/api/registrations/event/${id}/count`);
+                let feedbackHtml = '';
+                try {
+                    const avgRes = await apiFetch(`/api/feedback/event/${id}/average`);
+                    const reviews = await apiFetch(`/api/feedback/event/${id}`);
+                    feedbackHtml = `
+                        <div style="margin-top:1rem;padding-top:1rem;border-top:1px solid var(--border-glass);">
+                            <p style="font-weight:600;margin-bottom:0.5rem;">⭐ Rating: ${avgRes.avg_rating || 'N/A'} / 5 (${avgRes.total_reviews} reviews)</p>
+                            ${reviews.map(r => `
+                                <div style="padding:0.5rem 0;border-bottom:1px solid var(--border-glass);">
+                                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                                        <strong>${r.user_name}</strong>
+                                        ${starsHtml(r.rating)}
+                                    </div>
+                                    <p style="color:var(--text-secondary);font-size:0.85rem;margin-top:0.25rem;">${r.comments || ''}</p>
+                                </div>
+                            `).join('')}
+                        </div>
+                    `;
+                } catch(err) {}
+
+                document.getElementById('detail-title').textContent = e.title;
+                document.getElementById('detail-body').innerHTML = `
+                    <div class="card-meta" style="margin-bottom:1rem;">
+                        <div class="card-meta-item">📅 ${formatDate(e.event_date)}</div>
+                        <div class="card-meta-item">📍 ${e.venue_name || 'TBA'} — ${e.venue_location || ''}</div>
+                        <div class="card-meta-item">👤 Organizer: ${e.organizer_name || 'Unknown'}</div>
+                        <div class="card-meta-item">🪑 Capacity: ${e.capacity || '—'}</div>
+                        <div class="card-meta-item">👥 Registrations: ${countRes.total_registrations}</div>
+                    </div>
+                    <p style="color:var(--text-secondary);line-height:1.7;">${e.description || 'No description provided.'}</p>
+                    ${feedbackHtml}
+                `;
+                document.getElementById('detail-modal').classList.add('active');
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        function closeDetailModal() {
+            document.getElementById('detail-modal').classList.remove('active');
+        }
+
+        // ---- Register for Event ----
+        async function registerForEvent(eventId) {
+            if (!isLoggedIn()) {
+                showToast('Please log in to register for events.', 'error');
+                return setTimeout(() => window.location.href = '/login.html', 1000);
+            }
+            try {
+                await apiFetch('/api/registrations', {
+                    method: 'POST',
+                    body: JSON.stringify({ event_id: eventId })
+                });
+                showToast('Successfully registered! Go to Dashboard to make payment.', 'success');
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        // ---- Create/Edit Modal ----
+        function openCreateModal() {
+            document.getElementById('modal-title').textContent = 'Create Event';
+            document.getElementById('event-form').reset();
+            document.getElementById('edit-event-id').value = '';
+            document.getElementById('event-modal').classList.add('active');
+        }
+
+        async function editEvent(id) {
+            const e = allEvents.find(ev => ev.event_id === id);
+            if (!e) return;
+            document.getElementById('modal-title').textContent = 'Edit Event';
+            document.getElementById('edit-event-id').value = id;
+            document.getElementById('event-title').value = e.title;
+            document.getElementById('event-desc').value = e.description || '';
+            document.getElementById('event-date').value = e.event_date ? e.event_date.split('T')[0] : '';
+            document.getElementById('event-venue').value = e.venue_id || '';
+            document.getElementById('event-modal').classList.add('active');
+        }
+
+        function closeModal() {
+            document.getElementById('event-modal').classList.remove('active');
+        }
+
+        document.getElementById('event-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const editId = document.getElementById('edit-event-id').value;
+            const payload = {
+                title: document.getElementById('event-title').value.trim(),
+                description: document.getElementById('event-desc').value.trim(),
+                event_date: document.getElementById('event-date').value,
+                venue_id: document.getElementById('event-venue').value
+            };
+
+            try {
+                if (editId) {
+                    await apiFetch(`/api/events/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
+                    showToast('Event updated!', 'success');
+                } else {
+                    await apiFetch('/api/events', { method: 'POST', body: JSON.stringify(payload) });
+                    showToast('Event created!', 'success');
+                }
+                closeModal();
+                await loadEvents();
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        });
+
+        // ---- Delete Event ----
+        async function deleteEvent(id) {
+            if (!confirm('Are you sure you want to delete this event?')) return;
+            try {
+                await apiFetch(`/api/events/${id}`, { method: 'DELETE' });
+                showToast('Event deleted.', 'success');
+                await loadEvents();
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

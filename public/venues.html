@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Browse and manage event venues on EventPro.">
+    <title>Venues — EventPro</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+    <!-- Navbar -->
+    <nav class="navbar" id="navbar">
+        <a href="/" class="nav-brand"><span>🎪</span> EventPro</a>
+        <ul class="nav-links">
+            <li><a href="/">🏠 Home</a></li>
+            <li><a href="/events.html">📅 Events</a></li>
+            <li><a href="/venues.html" class="active">📍 Venues</a></li>
+            <li id="nav-dashboard-link" class="hidden"><a href="/dashboard.html">📊 Dashboard</a></li>
+        </ul>
+        <div class="nav-auth" id="nav-auth">
+            <a href="/login.html" class="btn btn-ghost">Log In</a>
+            <a href="/register.html" class="btn btn-primary btn-sm">Sign Up</a>
+        </div>
+        <div class="nav-auth hidden" id="nav-user">
+            <span id="nav-user-name" style="color:var(--text-secondary);font-size:0.9rem;"></span>
+            <button class="btn btn-ghost btn-sm" onclick="logout()">Logout</button>
+        </div>
+    </nav>
+
+    <div class="toast-container" id="toast-container"></div>
+
+    <div class="page">
+        <div class="section-header">
+            <h2>📍 Event Venues</h2>
+            <button id="btn-add-venue" class="btn btn-primary btn-sm hidden" onclick="openVenueModal()">
+                ➕ Add Venue
+            </button>
+        </div>
+
+        <!-- Venues Grid -->
+        <div class="cards-grid" id="venues-grid">
+            <div class="spinner"></div>
+        </div>
+    </div>
+
+    <!-- Add/Edit Venue Modal -->
+    <div class="modal-overlay" id="venue-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="venue-modal-title">Add Venue</h3>
+                <button class="modal-close" onclick="closeVenueModal()">&times;</button>
+            </div>
+            <form id="venue-form">
+                <input type="hidden" id="edit-venue-id">
+                <div class="form-group">
+                    <label for="venue-name">Venue Name *</label>
+                    <input type="text" id="venue-name" class="form-control" placeholder="e.g. Grand Convention Center" required>
+                </div>
+                <div class="form-group">
+                    <label for="venue-location">Location *</label>
+                    <input type="text" id="venue-location" class="form-control" placeholder="e.g. Mumbai, Maharashtra" required>
+                </div>
+                <div class="form-group">
+                    <label for="venue-capacity">Capacity *</label>
+                    <input type="number" id="venue-capacity" class="form-control" placeholder="e.g. 500" min="1" required>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width:100%;">Save Venue</button>
+            </form>
+        </div>
+    </div>
+
+    <script src="/js/auth.js"></script>
+    <script>
+        let allVenues = [];
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            updateNavbar();
+            const user = getUser();
+            if (user && user.role === 'Organizer') {
+                document.getElementById('btn-add-venue').classList.remove('hidden');
+            }
+            await loadVenues();
+        });
+
+        async function loadVenues() {
+            try {
+                allVenues = await apiFetch('/api/venues');
+                renderVenues(allVenues);
+            } catch (err) {
+                document.getElementById('venues-grid').innerHTML = '<div class="empty-state"><p>Could not load venues.</p></div>';
+            }
+        }
+
+        function renderVenues(venues) {
+            const grid = document.getElementById('venues-grid');
+            const user = getUser();
+
+            if (venues.length === 0) {
+                grid.innerHTML = '<div class="empty-state"><div class="empty-icon">📍</div><p>No venues added yet.</p></div>';
+                return;
+            }
+
+            grid.innerHTML = venues.map(v => `
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title">${v.venue_name}</div>
+                        <span class="card-badge badge-primary">🪑 ${v.capacity}</span>
+                    </div>
+                    <div class="card-meta">
+                        <div class="card-meta-item">📍 ${v.location}</div>
+                        <div class="card-meta-item">🗓️ Added ${formatDate(v.created_at)}</div>
+                    </div>
+                    ${user && user.role === 'Organizer' ? `
+                        <div class="card-actions">
+                            <button class="btn btn-secondary btn-sm" onclick="editVenue(${v.venue_id})">Edit</button>
+                            <button class="btn btn-danger btn-sm" onclick="deleteVenue(${v.venue_id})">Delete</button>
+                        </div>
+                    ` : ''}
+                </div>
+            `).join('');
+        }
+
+        function openVenueModal() {
+            document.getElementById('venue-modal-title').textContent = 'Add Venue';
+            document.getElementById('venue-form').reset();
+            document.getElementById('edit-venue-id').value = '';
+            document.getElementById('venue-modal').classList.add('active');
+        }
+
+        function editVenue(id) {
+            const v = allVenues.find(ven => ven.venue_id === id);
+            if (!v) return;
+            document.getElementById('venue-modal-title').textContent = 'Edit Venue';
+            document.getElementById('edit-venue-id').value = id;
+            document.getElementById('venue-name').value = v.venue_name;
+            document.getElementById('venue-location').value = v.location;
+            document.getElementById('venue-capacity').value = v.capacity;
+            document.getElementById('venue-modal').classList.add('active');
+        }
+
+        function closeVenueModal() {
+            document.getElementById('venue-modal').classList.remove('active');
+        }
+
+        document.getElementById('venue-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const editId = document.getElementById('edit-venue-id').value;
+            const payload = {
+                venue_name: document.getElementById('venue-name').value.trim(),
+                location: document.getElementById('venue-location').value.trim(),
+                capacity: document.getElementById('venue-capacity').value
+            };
+
+            try {
+                if (editId) {
+                    await apiFetch(`/api/venues/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
+                    showToast('Venue updated!', 'success');
+                } else {
+                    await apiFetch('/api/venues', { method: 'POST', body: JSON.stringify(payload) });
+                    showToast('Venue added!', 'success');
+                }
+                closeVenueModal();
+                await loadVenues();
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        });
+
+        async function deleteVenue(id) {
+            if (!confirm('Delete this venue? Events linked to it will lose their venue reference.')) return;
+            try {
+                await apiFetch(`/api/venues/${id}`, { method: 'DELETE' });
+                showToast('Venue deleted.', 'success');
+                await loadVenues();
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

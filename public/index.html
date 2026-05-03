@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Smart Event Management System — Discover, create, and manage amazing events.">
+    <title>EventPro — Smart Event Management</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+    <!-- ===== Navigation ===== -->
+    <nav class="navbar" id="navbar">
+        <a href="/" class="nav-brand">
+            <span>🎪</span> EventPro
+        </a>
+        <ul class="nav-links">
+            <li><a href="/" class="active">🏠 Home</a></li>
+            <li><a href="/events.html">📅 Events</a></li>
+            <li><a href="/venues.html">📍 Venues</a></li>
+            <li id="nav-dashboard-link" class="hidden"><a href="/dashboard.html">📊 Dashboard</a></li>
+        </ul>
+        <div class="nav-auth" id="nav-auth">
+            <a href="/login.html" class="btn btn-ghost">Log In</a>
+            <a href="/register.html" class="btn btn-primary btn-sm">Sign Up</a>
+        </div>
+        <div class="nav-auth hidden" id="nav-user">
+            <span id="nav-user-name" style="color:var(--text-secondary);font-size:0.9rem;"></span>
+            <button class="btn btn-ghost btn-sm" onclick="logout()">Logout</button>
+        </div>
+    </nav>
+
+    <!-- ===== Toast Container ===== -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <!-- ===== Hero Section ===== -->
+    <div class="page">
+        <section class="hero">
+            <h1>Discover & Manage<br>Amazing Events</h1>
+            <p>Your all-in-one platform for creating, discovering, and registering for events. Built for organizers and participants alike.</p>
+            <div class="hero-actions">
+                <a href="/events.html" class="btn btn-primary">🔍 Browse Events</a>
+                <a href="/register.html" class="btn btn-secondary">✨ Get Started</a>
+            </div>
+        </section>
+
+        <!-- ===== Stats ===== -->
+        <section class="stats-row" id="stats-row">
+            <div class="stat-card">
+                <div class="stat-icon">📅</div>
+                <div class="stat-number" id="stat-events">-</div>
+                <div class="stat-label">Total Events</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon">📍</div>
+                <div class="stat-number" id="stat-venues">-</div>
+                <div class="stat-label">Venues</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon">👥</div>
+                <div class="stat-number" id="stat-registrations">-</div>
+                <div class="stat-label">Registrations</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon">⭐</div>
+                <div class="stat-number" id="stat-rating">-</div>
+                <div class="stat-label">Avg. Rating</div>
+            </div>
+        </section>
+
+        <!-- ===== Featured Events ===== -->
+        <section>
+            <div class="section-header">
+                <h2>🔥 Upcoming Events</h2>
+                <a href="/events.html" class="btn btn-secondary btn-sm">View All →</a>
+            </div>
+            <div class="cards-grid" id="featured-events">
+                <div class="spinner"></div>
+            </div>
+        </section>
+    </div>
+
+    <script src="/js/auth.js"></script>
+    <script>
+        // Load stats and featured events
+        document.addEventListener('DOMContentLoaded', async () => {
+            updateNavbar();
+
+            // Fetch events
+            try {
+                const res = await fetch('/api/events');
+                const events = await res.json();
+
+                document.getElementById('stat-events').textContent = events.length;
+
+                // Show first 3 events
+                const container = document.getElementById('featured-events');
+                if (events.length === 0) {
+                    container.innerHTML = '<div class="empty-state"><div class="empty-icon">📅</div><p>No events yet. Be the first to create one!</p></div>';
+                } else {
+                    container.innerHTML = events.slice(0, 3).map(e => `
+                        <div class="card">
+                            <div class="card-header">
+                                <div class="card-title">${e.title}</div>
+                                <span class="card-badge badge-primary">${new Date(e.event_date).toLocaleDateString()}</span>
+                            </div>
+                            <div class="card-meta">
+                                <div class="card-meta-item">📍 ${e.venue_name || 'TBA'} — ${e.venue_location || ''}</div>
+                                <div class="card-meta-item">👤 Organized by ${e.organizer_name || 'Unknown'}</div>
+                            </div>
+                            <p style="color:var(--text-secondary);font-size:0.9rem;margin-bottom:1rem;">${(e.description || '').substring(0, 120)}${e.description && e.description.length > 120 ? '...' : ''}</p>
+                            <div class="card-actions">
+                                <a href="/events.html" class="btn btn-primary btn-sm">Learn More</a>
+                            </div>
+                        </div>
+                    `).join('');
+                }
+            } catch (err) {
+                document.getElementById('featured-events').innerHTML = '<div class="empty-state"><p>Could not load events.</p></div>';
+            }
+
+            // Fetch venues count
+            try {
+                const res = await fetch('/api/venues');
+                const venues = await res.json();
+                document.getElementById('stat-venues').textContent = venues.length;
+            } catch(e) {}
+
+            // Default stats for registrations and rating (these need auth or aggregate endpoints)
+            document.getElementById('stat-registrations').textContent = '—';
+            document.getElementById('stat-rating').textContent = '—';
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Your personal EventPro dashboard — manage registrations, payments, and feedback.">
+    <title>Dashboard — EventPro</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+    <!-- Navbar -->
+    <nav class="navbar" id="navbar">
+        <a href="/" class="nav-brand"><span>🎪</span> EventPro</a>
+        <ul class="nav-links">
+            <li><a href="/">🏠 Home</a></li>
+            <li><a href="/events.html">📅 Events</a></li>
+            <li><a href="/venues.html">📍 Venues</a></li>
+            <li id="nav-dashboard-link"><a href="/dashboard.html" class="active">📊 Dashboard</a></li>
+        </ul>
+        <div class="nav-auth hidden" id="nav-auth">
+            <a href="/login.html" class="btn btn-ghost">Log In</a>
+            <a href="/register.html" class="btn btn-primary btn-sm">Sign Up</a>
+        </div>
+        <div class="nav-auth" id="nav-user">
+            <span id="nav-user-name" style="color:var(--text-secondary);font-size:0.9rem;"></span>
+            <button class="btn btn-ghost btn-sm" onclick="logout()">Logout</button>
+        </div>
+    </nav>
+
+    <div class="toast-container" id="toast-container"></div>
+
+    <div class="page">
+        <h2 style="margin-bottom:0.5rem;" id="greeting">📊 Dashboard</h2>
+        <p style="color:var(--text-secondary);margin-bottom:2rem;" id="role-badge"></p>
+
+        <!-- Tabs -->
+        <div class="tabs">
+            <button class="tab-btn active" onclick="switchTab('registrations')">📋 My Registrations</button>
+            <button class="tab-btn" onclick="switchTab('payments')">💳 Payments</button>
+            <button class="tab-btn" onclick="switchTab('feedback')">⭐ Feedback</button>
+        </div>
+
+        <!-- Tab: Registrations -->
+        <div class="tab-content active" id="tab-registrations">
+            <div class="table-wrapper">
+                <table class="data-table" id="reg-table">
+                    <thead>
+                        <tr>
+                            <th>Event</th>
+                            <th>Venue</th>
+                            <th>Event Date</th>
+                            <th>Registered On</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="reg-body">
+                        <tr><td colspan="5" class="text-center" style="padding:2rem;color:var(--text-muted);">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Tab: Payments -->
+        <div class="tab-content" id="tab-payments">
+            <div class="table-wrapper">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Event</th>
+                            <th>Amount</th>
+                            <th>Method</th>
+                            <th>Status</th>
+                            <th>Date</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pay-body">
+                        <tr><td colspan="5" class="text-center" style="padding:2rem;color:var(--text-muted);">Loading...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Tab: Feedback -->
+        <div class="tab-content" id="tab-feedback">
+            <div id="feedback-list"></div>
+        </div>
+    </div>
+
+    <!-- Pay Modal -->
+    <div class="modal-overlay" id="pay-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Make Payment</h3>
+                <button class="modal-close" onclick="closePayModal()">&times;</button>
+            </div>
+            <form id="pay-form">
+                <input type="hidden" id="pay-reg-id">
+                <div class="form-group">
+                    <label for="pay-amount">Amount (₹) *</label>
+                    <input type="number" id="pay-amount" class="form-control" placeholder="e.g. 1500" min="1" step="0.01" required>
+                </div>
+                <div class="form-group">
+                    <label for="pay-method">Payment Method *</label>
+                    <select id="pay-method" class="form-control" required>
+                        <option value="UPI">UPI</option>
+                        <option value="Credit Card">Credit Card</option>
+                        <option value="Debit Card">Debit Card</option>
+                        <option value="Net Banking">Net Banking</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width:100%;">Pay Now</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Feedback Modal -->
+    <div class="modal-overlay" id="feedback-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Leave Feedback</h3>
+                <button class="modal-close" onclick="closeFeedbackModal()">&times;</button>
+            </div>
+            <form id="feedback-form">
+                <input type="hidden" id="fb-event-id">
+                <div class="form-group">
+                    <label>Rating *</label>
+                    <div class="star-rating" id="star-rating">
+                        <span class="star" data-val="1">★</span>
+                        <span class="star" data-val="2">★</span>
+                        <span class="star" data-val="3">★</span>
+                        <span class="star" data-val="4">★</span>
+                        <span class="star" data-val="5">★</span>
+                    </div>
+                    <input type="hidden" id="fb-rating" value="0">
+                </div>
+                <div class="form-group">
+                    <label for="fb-comments">Comments</label>
+                    <textarea id="fb-comments" class="form-control" placeholder="Share your experience..."></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width:100%;">Submit Feedback</button>
+            </form>
+        </div>
+    </div>
+
+    <script src="/js/auth.js"></script>
+    <script>
+        let myRegistrations = [];
+
+        document.addEventListener('DOMContentLoaded', () => {
+            if (!isLoggedIn()) {
+                window.location.href = '/login.html';
+                return;
+            }
+            updateNavbar();
+            const user = getUser();
+            document.getElementById('greeting').textContent = `📊 Welcome, ${user.name}!`;
+            document.getElementById('role-badge').innerHTML = `Role: <span class="card-badge badge-primary">${user.role}</span>`;
+
+            loadRegistrations();
+            loadPayments();
+            loadFeedback();
+            setupStars();
+        });
+
+        // ---- Tabs ----
+        function switchTab(name) {
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            document.getElementById(`tab-${name}`).classList.add('active');
+            event.target.classList.add('active');
+        }
+
+        // ---- Registrations ----
+        async function loadRegistrations() {
+            try {
+                myRegistrations = await apiFetch('/api/registrations/my');
+                const tbody = document.getElementById('reg-body');
+                if (myRegistrations.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="text-center" style="padding:2rem;color:var(--text-muted);">No registrations yet. <a href="/events.html">Browse events</a></td></tr>';
+                    return;
+                }
+                tbody.innerHTML = myRegistrations.map(r => `
+                    <tr>
+                        <td><strong>${r.event_title}</strong></td>
+                        <td>${r.venue_name || '—'}</td>
+                        <td>${formatDate(r.event_date)}</td>
+                        <td>${formatDate(r.registration_date)}</td>
+                        <td>
+                            <button class="btn btn-primary btn-sm" onclick="openPayModal(${r.registration_id})">💳 Pay</button>
+                            <button class="btn btn-secondary btn-sm" onclick="openFeedbackModal(${r.event_id})">⭐ Feedback</button>
+                        </td>
+                    </tr>
+                `).join('');
+            } catch (err) {
+                document.getElementById('reg-body').innerHTML = '<tr><td colspan="5" class="text-center">Error loading registrations.</td></tr>';
+            }
+        }
+
+        // ---- Payments ----
+        async function loadPayments() {
+            try {
+                const payments = await apiFetch('/api/payments/my');
+                const tbody = document.getElementById('pay-body');
+                if (payments.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="text-center" style="padding:2rem;color:var(--text-muted);">No payments yet.</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = payments.map(p => `
+                    <tr>
+                        <td>${p.event_title}</td>
+                        <td>₹${parseFloat(p.amount).toFixed(2)}</td>
+                        <td>${p.payment_method}</td>
+                        <td><span class="card-badge ${p.payment_status === 'Completed' ? 'badge-success' : p.payment_status === 'Failed' ? 'badge-danger' : 'badge-warning'}">${p.payment_status}</span></td>
+                        <td>${formatDate(p.payment_date)}</td>
+                    </tr>
+                `).join('');
+            } catch (err) {
+                document.getElementById('pay-body').innerHTML = '<tr><td colspan="5" class="text-center">Error loading payments.</td></tr>';
+            }
+        }
+
+        // ---- Feedback ----
+        async function loadFeedback() {
+            try {
+                const fb = await apiFetch('/api/feedback/my');
+                const container = document.getElementById('feedback-list');
+                if (fb.length === 0) {
+                    container.innerHTML = '<div class="empty-state"><div class="empty-icon">⭐</div><p>No feedback submitted yet. Register for events and share your experience!</p></div>';
+                    return;
+                }
+                container.innerHTML = `<div class="cards-grid">${fb.map(f => `
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title">${f.event_title}</div>
+                            ${starsHtml(f.rating)}
+                        </div>
+                        <p style="color:var(--text-secondary);font-size:0.9rem;">${f.comments || 'No comment'}</p>
+                        <p class="text-muted mt-1" style="font-size:0.8rem;">${formatDate(f.created_at)}</p>
+                    </div>
+                `).join('')}</div>`;
+            } catch (err) {
+                document.getElementById('feedback-list').innerHTML = '<div class="empty-state"><p>Error loading feedback.</p></div>';
+            }
+        }
+
+        // ---- Pay Modal ----
+        function openPayModal(regId) {
+            document.getElementById('pay-reg-id').value = regId;
+            document.getElementById('pay-form').reset();
+            document.getElementById('pay-reg-id').value = regId;
+            document.getElementById('pay-modal').classList.add('active');
+        }
+
+        function closePayModal() {
+            document.getElementById('pay-modal').classList.remove('active');
+        }
+
+        document.getElementById('pay-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const registration_id = document.getElementById('pay-reg-id').value;
+            const amount = document.getElementById('pay-amount').value;
+            const payment_method = document.getElementById('pay-method').value;
+
+            try {
+                const result = await apiFetch('/api/payments', {
+                    method: 'POST',
+                    body: JSON.stringify({ registration_id, amount, payment_method })
+                });
+                closePayModal();
+                showToast(result.message, result.payment_status === 'Completed' ? 'success' : 'error');
+                loadPayments();
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        });
+
+        // ---- Feedback Modal ----
+        function openFeedbackModal(eventId) {
+            document.getElementById('fb-event-id').value = eventId;
+            document.getElementById('fb-rating').value = 0;
+            document.getElementById('fb-comments').value = '';
+            highlightStars(0);
+            document.getElementById('feedback-modal').classList.add('active');
+        }
+
+        function closeFeedbackModal() {
+            document.getElementById('feedback-modal').classList.remove('active');
+        }
+
+        function setupStars() {
+            document.querySelectorAll('#star-rating .star').forEach(star => {
+                star.addEventListener('click', () => {
+                    const val = parseInt(star.dataset.val);
+                    document.getElementById('fb-rating').value = val;
+                    highlightStars(val);
+                });
+                star.addEventListener('mouseenter', () => highlightStars(parseInt(star.dataset.val)));
+            });
+            document.getElementById('star-rating').addEventListener('mouseleave', () => {
+                highlightStars(parseInt(document.getElementById('fb-rating').value));
+            });
+        }
+
+        function highlightStars(val) {
+            document.querySelectorAll('#star-rating .star').forEach(s => {
+                s.classList.toggle('filled', parseInt(s.dataset.val) <= val);
+            });
+        }
+
+        document.getElementById('feedback-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const event_id = document.getElementById('fb-event-id').value;
+            const rating = parseInt(document.getElementById('fb-rating').value);
+            const comments = document.getElementById('fb-comments').value.trim();
+
+            if (rating < 1) {
+                return showToast('Please select a rating.', 'error');
+            }
+
+            try {
+                await apiFetch('/api/feedback', {
+                    method: 'POST',
+                    body: JSON.stringify({ event_id, rating, comments })
+                });
+                closeFeedbackModal();
+                showToast('Feedback submitted!', 'success');
+                loadFeedback();
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        });
+    </script>
+</body>
+</html>
